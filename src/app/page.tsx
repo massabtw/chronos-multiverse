@@ -669,7 +669,7 @@ export default function ChronosMultiverseWorkbenchPage(): React.ReactElement {
         setIsShrinking(false);
       }
     }, 20);
-  }, [activeBranch, snapshot, targetTicks]);
+  }, [activeBranch, snapshot, targetTicks, activePreset.recommendedTicks]);
 
   // Capsule Export & Import
   const handleExportCapsule = useCallback(() => {
@@ -1065,8 +1065,8 @@ export default function ChronosMultiverseWorkbenchPage(): React.ReactElement {
                   T:{snapshot.tick} <span className="text-slate-500">/ {activeBranch.headTick}</span>
                 </span>
                 <span className="text-slate-400">
-                  {(snapshot.tick * DEFAULT_TICK_MS).toLocaleString()}ms ·{' '}
-                  {(snapshot.tick * DEFAULT_TICK_MS * 1000).toLocaleString()}µs
+                  {(snapshot.tick * DEFAULT_TICK_MS).toLocaleString('en-US')}ms ·{' '}
+                  {(snapshot.tick * DEFAULT_TICK_MS * 1000).toLocaleString('en-US')}µs
                 </span>
               </div>
 
@@ -1085,7 +1085,7 @@ export default function ChronosMultiverseWorkbenchPage(): React.ReactElement {
                   <span>
                     {Math.round(scrubberPercent)}% · Target {targetTicks}t
                   </span>
-                  <span>{(activeBranch.headTick * DEFAULT_TICK_MS * 1000).toLocaleString()}µs</span>
+                  <span>{(activeBranch.headTick * DEFAULT_TICK_MS * 1000).toLocaleString('en-US')}µs</span>
                 </div>
               </div>
             </div>
@@ -1676,11 +1676,11 @@ export default function ChronosMultiverseWorkbenchPage(): React.ReactElement {
                                         : 'font-bold text-emerald-300'
                                     }
                                   >
-                                    ${acct.balance.toLocaleString()}
+                                    ${acct.balance.toLocaleString('en-US')}
                                   </span>
                                   {(acct.escrowLocked ?? 0) > 0 && (
                                     <span className="ml-1.5 text-[9.5px] text-violet-300">
-                                      (+${(acct.escrowLocked ?? 0).toLocaleString()} esc)
+                                      (+${(acct.escrowLocked ?? 0).toLocaleString('en-US')} esc)
                                     </span>
                                   )}
                                 </div>
@@ -1770,7 +1770,7 @@ export default function ChronosMultiverseWorkbenchPage(): React.ReactElement {
                                   {tx.toAccount.replace('acct-', '')}
                                 </td>
                                 <td className="py-1.5 pr-2 font-semibold text-emerald-300">
-                                  ${tx.amount.toLocaleString()}
+                                  ${tx.amount.toLocaleString('en-US')}
                                 </td>
                                 <td className="py-1.5 pr-2 text-amber-300">FT:{tx.fencingToken}</td>
                                 <td className="py-1.5 pr-2 text-slate-400">

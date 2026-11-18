@@ -728,17 +728,18 @@ export function ClusterFabricCanvas({
 
       const feedPacket = (pkt: VirtualPacket): void => {
         seenIds.add(pkt.id);
+        const stillInFlight =
+          pkt.status === 'in_flight' || pkt.status === 'delayed' || pkt.status === 'duplicated';
         const existing = activePacketMap.get(pkt.id);
         if (!existing) {
-          const initialProg =
-            pkt.status === 'in_flight'
-              ? clamp(
-                  (snap.tick - pkt.sentTick + 0.2) /
-                    Math.max(1, pkt.deliverTick - pkt.sentTick),
-                  0.05,
-                  0.92
-                )
-              : 0.25;
+          const initialProg = stillInFlight
+            ? clamp(
+                (snap.tick - pkt.sentTick + 0.2) /
+                  Math.max(1, pkt.deliverTick - pkt.sentTick),
+                0.05,
+                0.92
+              )
+            : 0.25;
           activePacketMap.set(pkt.id, {
             packet: pkt,
             progress: initialProg,
@@ -769,7 +770,9 @@ export function ClusterFabricCanvas({
 
       for (const [pktId, entry] of activePacketMap.entries()) {
         const pkt = entry.packet;
-        const isInFlight = pkt.status === 'in_flight' && seenIds.has(pktId);
+        const stillInFlight =
+          pkt.status === 'in_flight' || pkt.status === 'delayed' || pkt.status === 'duplicated';
+        const isInFlight = stillInFlight && seenIds.has(pktId);
         let targetProgress = 1;
         if (isInFlight) {
           const span = Math.max(1, pkt.deliverTick - pkt.sentTick);
@@ -781,7 +784,7 @@ export function ClusterFabricCanvas({
           targetProgress = 1.0;
         }
 
-        const speed = pkt.status === 'in_flight' ? 12 : 15;
+        const speed = stillInFlight ? 12 : 15;
         entry.progress += (targetProgress - entry.progress) * Math.min(1, dtSec * speed);
 
         if (!isInFlight) {
@@ -880,7 +883,7 @@ export function ClusterFabricCanvas({
         }
 
         // Destination arrival pulse for delivered packets
-        if (pkt.status !== 'in_flight' && pkt.status !== 'dropped' && entry.progress > 0.85) {
+        if (!stillInFlight && pkt.status !== 'dropped' && entry.progress > 0.85) {
           const rippleR = 6 + (1 - entry.burstAlpha) * 18;
           ctx.beginPath();
           ctx.arc(toPos.x, toPos.y, rippleR, 0, Math.PI * 2);

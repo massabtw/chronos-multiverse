@@ -574,7 +574,11 @@ function dispatchDiscreteEvent(
       }
 
       const physTo = resolvePhysicalEndpoint(snapshot, pkt.to);
-      if (snapshot.network.crashedNodes[pkt.to] || snapshot.network.crashedNodes[physTo]) {
+      const pauseTarget = snapshot.network.pausedNodes[pkt.to] ?? snapshot.network.pausedNodes[physTo];
+      const toPaused =
+        pauseTarget !== undefined &&
+        (pauseTarget.pausedUntilTick === null || tick < pauseTarget.pausedUntilTick);
+      if (snapshot.network.crashedNodes[pkt.to] || snapshot.network.crashedNodes[physTo] || toPaused) {
         const idx = snapshot.network.packetsInFlight.findIndex((p) => p.id === pkt.id);
         if (idx !== -1) {
           snapshot.network.packetsInFlight.splice(idx, 1);
@@ -1146,14 +1150,16 @@ export class MultiverseEngine implements IMultiverseEngine {
     }
 
     const clampedTick = Math.max(branch.forkTick, Math.min(branch.headTick, Math.floor(tick)));
+    const prevDiverged = this.divergedFromHistory;
+    this.divergedFromHistory = false;
     const targetSnap = this.getSnapshotAtTick(branchId, clampedTick);
     if (!targetSnap) {
+      this.divergedFromHistory = prevDiverged;
       throw new Error(`Snapshot unavailable for branch "${branchId}" at tick ${clampedTick}`);
     }
 
     this.activeBranchId = branchId;
     this.activeTick = clampedTick;
-    this.divergedFromHistory = false;
     this.workingSnapshot = targetSnap;
     this.kernel = DESKernel.fromSnapshot(this.workingSnapshot);
     this.prng = DeterministicPRNG.fromState(this.workingSnapshot.prng);
@@ -1379,6 +1385,9 @@ export class MultiverseEngine implements IMultiverseEngine {
       targetTicks,
       protocolFlags: exportFlags,
       faultSchedule: resetSchedule,
+      ...(headSnap.initialTotalBalance !== TOTAL_INITIAL_SUPPLY
+        ? { initialBalancePerAccount: headSnap.initialTotalBalance / 6 }
+        : {}),
       ...(this.presetId !== undefined ? { presetId: this.presetId } : {}),
       ...(expectedViolations.length > 0
         ? { expectedViolations }

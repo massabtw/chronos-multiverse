@@ -596,7 +596,7 @@ export function FormalProverPanel({
               </div>
               <div className="flex items-center gap-2">
                 <span className={supplyHealthy ? 'font-bold text-emerald-300' : 'font-bold text-rose-300'}>
-                  {supply.totalAccounted.toLocaleString()} / {supply.expectedTotal.toLocaleString()}
+                  {supply.totalAccounted.toLocaleString('en-US')} / {supply.expectedTotal.toLocaleString('en-US')}
                 </span>
                 <span
                   className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${
@@ -605,7 +605,7 @@ export function FormalProverPanel({
                       : 'border-rose-500/50 bg-rose-500/20 text-rose-300'
                   }`}
                 >
-                  Δ {supply.delta >= 0 ? `+${supply.delta.toLocaleString()}` : supply.delta.toLocaleString()}
+                  Δ {supply.delta >= 0 ? `+${supply.delta.toLocaleString('en-US')}` : supply.delta.toLocaleString('en-US')}
                 </span>
               </div>
             </div>
@@ -621,8 +621,8 @@ export function FormalProverPanel({
 
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-400">
               <span>
-                Liquid: <b className="text-slate-200">{supply.totalBalance.toLocaleString()}</b> · Escrow:{' '}
-                <b className="text-violet-300">{supply.totalEscrow.toLocaleString()}</b>
+                Liquid: <b className="text-slate-200">{supply.totalBalance.toLocaleString('en-US')}</b> · Escrow:{' '}
+                <b className="text-violet-300">{supply.totalEscrow.toLocaleString('en-US')}</b>
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
                 {supply.perShard.map((s) => (
@@ -631,7 +631,7 @@ export function FormalProverPanel({
                     className="rounded border border-slate-800 bg-[#030712] px-1.5 py-0.5 text-[9.5px]"
                   >
                     {s.shardId.replace('Shard-', '')}:{' '}
-                    <b className="text-cyan-300">{(s.balance + s.escrow).toLocaleString()}</b>
+                    <b className="text-cyan-300">{(s.balance + s.escrow).toLocaleString('en-US')}</b>
                   </span>
                 ))}
               </div>

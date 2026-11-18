@@ -511,6 +511,28 @@ function triggerTransactionAbort(
       },
     });
   }
+
+  // Schedule decision retry in case 2PC_ABORT is dropped by network degradation.
+  const retryTick = snapshot.tick + 12;
+  tx.timeoutTick = retryTick;
+  const hasRetry = snapshot.pendingEvents.some(
+    (ev) =>
+      ev.kind === 'TWOPC_TX_TIMEOUT' &&
+      typeof ev.data === 'object' &&
+      ev.data !== null &&
+      !Array.isArray(ev.data) &&
+      ev.data['txId'] === tx.txId &&
+      ev.scheduledTick >= snapshot.tick + 1
+  );
+  if (!hasRetry) {
+    kernel.scheduleEvent(snapshot, {
+      scheduledTick: retryTick,
+      kind: 'TWOPC_TX_TIMEOUT',
+      targetNodeId: tx.coordinatorId,
+      description: `2PC abort retry guard for ${tx.txId}`,
+      data: { txId: tx.txId },
+    });
+  }
 }
 
 /**
@@ -659,7 +681,21 @@ function handlePrepareOnShard(
     return;
   }
 
-  if (tx && (tx.status === 'aborted' || tx.status === 'aborting' || tx.status === 'committed')) {
+  if (
+    tx &&
+    (tx.status === 'aborted' ||
+      tx.status === 'aborting' ||
+      tx.status === 'committed' ||
+      tx.status === 'committing')
+  ) {
+    return;
+  }
+
+  if (
+    snapshot.protocolFlags.enableIdempotencyKeys &&
+    (shard.appliedIdempotencyKeys.includes(`commit:${txId}`) ||
+      shard.appliedIdempotencyKeys.includes(`abort:${txId}`))
+  ) {
     return;
   }
 
@@ -1077,6 +1113,9 @@ function handleAckOnCoordinator(snapshot: ClusterSnapshot, packet: VirtualPacket
   const { txId, shardId, finalizedStatus } = packet.payload;
   const tx = snapshot.transactions[txId];
   if (!tx) return;
+  if (tx.status === 'committed' || tx.status === 'aborted') {
+    return;
+  }
 
   tx.participantAcks[shardId] = true;
   const allAcked =
@@ -1474,11 +1513,25 @@ export function recoverShardsForNode(
       for (const txId of [...shard.preparedTxIds]) {
         const tx = snapshot.transactions[txId];
         if (!tx || tx.status === 'preparing' || tx.status === 'aborting') {
+          if (tx && tx.coordinatorId === nodeId) {
+            // Defer to coordinator recovery below so 2PC_ABORT is broadcast to all participants.
+            continue;
+          }
           if (tx) {
             abortShardPreparation(snapshot, kernel, prng, shard, tx);
-            tx.status = 'aborted';
-            tx.abortReason = 'Aborted during durable WAL crash recovery';
-            tx.updatedTick = snapshot.tick;
+            if (tx.status === 'preparing') {
+              triggerTransactionAbort(
+                snapshot,
+                kernel,
+                prng,
+                tx,
+                `Participant ${shardId} aborted ${tx.txId} during durable WAL crash recovery`
+              );
+            } else {
+              tx.status = 'aborted';
+              tx.abortReason = 'Aborted during durable WAL crash recovery';
+              tx.updatedTick = snapshot.tick;
+            }
           }
         }
       }
@@ -1522,6 +1575,42 @@ export function recoverShardsForNode(
         tx,
         `Coordinator ${nodeId} aborted undecided ${tx.txId} on durable recovery`
       );
+    }
+  }
+}
+
+/**
+ * Re-arms any coordinator 2PC timeout guards that expired while `nodeId` was SIGSTOP-paused.
+ */
+export function reschedulePendingCoordinatorTimeouts(
+  snapshot: ClusterSnapshot,
+  kernel: DESKernel,
+  nodeId: string
+): void {
+  for (const tx of Object.values(snapshot.transactions)) {
+    if (tx.coordinatorId !== nodeId) continue;
+    if (tx.status === 'committed' || tx.status === 'aborted' || tx.status === 'uncertain') {
+      continue;
+    }
+    const hasPending = snapshot.pendingEvents.some(
+      (ev) =>
+        ev.kind === 'TWOPC_TX_TIMEOUT' &&
+        typeof ev.data === 'object' &&
+        ev.data !== null &&
+        !Array.isArray(ev.data) &&
+        ev.data['txId'] === tx.txId &&
+        ev.scheduledTick > snapshot.tick
+    );
+    if (!hasPending) {
+      const nextTimeout = Math.max(snapshot.tick + 1, tx.timeoutTick);
+      tx.timeoutTick = nextTimeout;
+      kernel.scheduleEvent(snapshot, {
+        scheduledTick: nextTimeout,
+        kind: 'TWOPC_TX_TIMEOUT',
+        targetNodeId: nodeId,
+        description: `2PC timeout guard resumed for ${tx.txId}`,
+        data: { txId: tx.txId },
+      });
     }
   }
 }

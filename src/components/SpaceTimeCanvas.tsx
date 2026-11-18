@@ -370,7 +370,7 @@ export function SpaceTimeCanvas({
       violations,
       globalPartitionSpans,
     };
-  }, [branch, branch.headTick, branch.recordedTicks.length]);
+  }, [branch, branch.headTick, branch.recordedTicks.length, branch.headMerkleRoot]);
 
   const branchRef = useRef<UniverseBranch>(branch);
   const currentTickRef = useRef<number>(currentTick);

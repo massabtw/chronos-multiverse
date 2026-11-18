@@ -27,7 +27,12 @@ import type {
   ShardId,
   VirtualPacket,
 } from '../core/types';
-import { applyDirectFencedCommand, recoverShardsForNode, resolveAccountShard } from './shardedLedger2PC';
+import {
+  applyDirectFencedCommand,
+  recoverShardsForNode,
+  reschedulePendingCoordinatorTimeouts,
+  resolveAccountShard,
+} from './shardedLedger2PC';
 
 export const RAFT_MIN_ELECTION_TIMEOUT = 12;
 export const RAFT_MAX_ELECTION_TIMEOUT = 24;
@@ -895,8 +900,17 @@ export function handleRaftPacket(
         }
       }
 
+      const lastNewEntryIndex =
+        req.entries.length > 0
+          ? req.entries[req.entries.length - 1]!.index
+          : req.prevLogIndex;
+
       if (req.leaderCommit > target.commitIndex) {
-        target.commitIndex = Math.min(req.leaderCommit, getLastLogIndex(target));
+        target.commitIndex = Math.min(
+          req.leaderCommit,
+          lastNewEntryIndex,
+          getLastLogIndex(target)
+        );
         for (let i = 1; i <= target.commitIndex; i++) {
           const e = getLogEntry(target, i);
           if (e) e.committed = true;
@@ -916,7 +930,7 @@ export function handleRaftPacket(
           term: target.currentTerm,
           followerId: target.nodeId,
           success: true,
-          matchIndex: getLastLogIndex(target),
+          matchIndex: Math.min(lastNewEntryIndex, getLastLogIndex(target)),
         },
       });
       return;
@@ -962,8 +976,9 @@ export function handleRaftPacket(
           }
         }
       } else {
+        const minAllowedNext = (target.matchIndex[res.followerId] ?? 0) + 1;
         const prevNext = target.nextIndex[res.followerId] ?? getLastLogIndex(target) + 1;
-        target.nextIndex[res.followerId] = Math.max(1, prevNext - 1);
+        target.nextIndex[res.followerId] = Math.max(minAllowedNext, prevNext - 1);
         if (target.nextIndex[res.followerId]! < prevNext) {
           broadcastAppendEntries(snapshot, kernel, prng, target, res.followerId);
         }
@@ -1409,6 +1424,7 @@ export function resumeRaftNode(
   nodeId: string
 ): void {
   delete snapshot.network.pausedNodes[nodeId];
+  reschedulePendingCoordinatorTimeouts(snapshot, kernel, nodeId);
   const node = snapshot.raftNodes[nodeId];
   if (!node || snapshot.network.crashedNodes[nodeId]) return;
 
