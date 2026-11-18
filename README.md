@@ -1,248 +1,239 @@
 # Chronos Multiverse
 
-**Deterministic Distributed Systems Multiverse Engine, Causal Time-Travel Debugger & Formal TLA+ Invariant Prover**  
-*Motor Determinístico de Sistemas Distribuídos em Multiverso, Depurador Causal de Viagem no Tempo & Provador Formal de Invariantes TLA+*
+**Motor Determinístico de Simulação de Sistemas Distribuídos em Multiverso, Depurador Causal de Viagem no Tempo e Provador Formal de Invariantes TLA+**
 
 ---
 
-> **English & Português (PT-BR)** — Complete technical specification and operational guide for **Chronos Multiverse**, a pure-TypeScript deterministic simulation and formal verification studio running identically in Node.js (`npx tsx`) and the browser (Next.js 14).
->
-> *Especificação técnica completa e guia operacional do **Chronos Multiverse**, um estúdio determinístico de simulação e verificação formal em TypeScript puro que executa de forma bit-a-bit idêntica no Node.js (`npx tsx`) e no navegador (Next.js 14).*
+> **Chronos Multiverse** é um simulador matemático de eventos discretos (*Discrete-Event Simulation — DES*) 100% em memória e em TypeScript puro, projetado para engenharia de confiabilidade, verificação de algoritmos clássicos de consenso (Raft, Two-Phase Commit, HLC, Vector Clocks, Delta-CRDTs, Árvores de Merkle SHA-256) e prova formal automatizada de invariantes temporais com reprodução determinística bit a bit tanto no Node.js (`npx tsx`) quanto no navegador (Next.js 14).
 
 ---
 
-## Table of Contents / Índice
+## Índice
 
-1. [Overview / Visão Geral](#1-overview--visão-geral)
-2. [System Architecture / Arquitetura do Sistema](#2-system-architecture--arquitetura-do-sistema)
-3. [Core Deterministic Kernel / Núcleo Determinístico](#3-core-deterministic-kernel--núcleo-determinístico)
-4. [Distributed Protocols / Protocolos Distribuídos](#4-distributed-protocols--protocolos-distribuídos)
-5. [Formal Verification, Shrinking & Chaos Hunting / Verificação Formal, Shrinking & Caça Monte Carlo](#5-formal-verification-shrinking--caça-monte-carlo)
-6. [Copy-on-Write Multiverse Branching & `.chronos` Capsules](#6-copy-on-write-multiverse-branching--chronos-capsules)
-7. [Interactive Studio UI / Estúdio Visual Interativo](#7-interactive-studio-ui--estúdio-visual-interativo)
-8. [Built-in Adversarial Scenarios / Cenários Adversariais](#8-built-in-adversarial-scenarios--cenários-adversariais)
-9. [Running, Verifying & Building / Execução, Verificação e Build](#9-running-verifying--building--execução-verificação-e-build)
-10. [Repository Map / Mapa do Repositório](#10-repository-map--mapa-do-repositório)
-
----
-
-## 1. Overview / Visão Geral
-
-**EN:**  
-Distributed systems bugs—split-brain leaders, stale fencing tokens, asymmetric partitions, deadlocks across shards, and non-linearizable follower reads—rarely reproduce under non-deterministic wall-clock testing. **Chronos Multiverse** eliminates non-determinism completely. Every PRNG draw, physical clock tick, packet latency, network fault, consensus step, 2PC lock acquisition, and CRDT gossip merge executes inside a single-threaded **Discrete-Event Simulation (DES)** kernel whose entire state is 100% JSON-serializable and hashed into a **SHA-256 Merkle Tree** at every tick.
-
-**PT-BR:**  
-Bugs em sistemas distribuídos — líderes split-brain, *fencing tokens* expirados, partições assimétricas, deadlocks entre shards e leituras não-linearizáveis — raramente são reproduzíveis com testes baseados em relógio real. O **Chronos Multiverse** elimina o não-determinismo por completo. Cada sorteio de PRNG, avanço de relógio, latência de pacote, falha de rede, passo de consenso, bloqueio 2PC e troca CRDT executa dentro de um núcleo determinístico de **Simulação a Eventos Discretos (DES)** cujo estado completo é 100% serializável em JSON e resumido em uma **Árvore de Merkle SHA-256** a cada tick.
+1. [Visão Geral](#1-visão-geral)
+2. [Arquitetura do Sistema](#2-arquitetura-do-sistema)
+3. [Núcleo Determinístico, Relógios e Criptografia](#3-núcleo-determinístico-relógios-e-criptografia)
+4. [Protocolos Distribuídos Reais](#4-protocolos-distribuídos-reais)
+5. [Verificação Formal TLA+, Shrinker `ddmin` e Caça Monte Carlo](#5-verificação-formal-tla-shrinker-ddmin-e-caça-monte-carlo)
+6. [Ramificação de Multiversos Copy-on-Write e Cápsulas `.chronos`](#6-ramificação-de-multiversos-copy-on-write-e-cápsulas-chronos)
+7. [Estúdio Visual Interativo (60fps)](#7-estúdio-visual-interativo-60fps)
+8. [Cenários Adversariais Integrados](#8-cenários-adversariais-integrados)
+9. [Execução, Verificação Matemática e Build](#9-execução-verificação-matemática-e-build)
+10. [Mapa do Repositório](#10-mapa-do-repositório)
 
 ---
 
-## 2. System Architecture / Arquitetura do Sistema
+## 1. Visão Geral
 
-```
+Bugs sutis em sistemas distribuídos — líderes *split-brain*, *fencing tokens* expirados (*Zombie Leader*), partições de rede assimétricas, *deadlocks* entre shards e leituras não-linearizáveis — raramente são reproduzíveis em testes convencionais baseados em relógio físico e concorrência do sistema operacional.
+
+O **Chronos Multiverse** elimina totalmente o não-determinismo. Cada sorteio pseudoaleatório, avanço de relógio, latência de pacote, injeção de falha, transição de consenso, bloqueio de transação 2PC e troca anti-entropia CRDT executa dentro de um único kernel **DES** determinístico cujo estado integral é serializável em JSON e resumido criptograficamente em uma **Árvore de Merkle SHA-256** a cada *tick*.
+
+---
+
+## 2. Arquitetura do Sistema
+
+```text
 +--------------------------------------------------------------------------------------------------+
-|                          Chronos Multiverse Studio (Next.js 14 + HTML5 Canvas)                   |
+|                        Chronos Multiverse Studio (Next.js 14 + HTML5 Canvas)                     |
 |  ClusterFabricCanvas (60fps) | SpaceTimeCanvas (Lamport) | MultiverseDagCanvas | MerkleDiffModal |
 +------------------------------------------------+-------------------------------------------------+
                                                  |
                                                  v
 +--------------------------------------------------------------------------------------------------+
-|                    MultiverseEngine  (src/multiverse/multiverseManager.ts)                       |
-|    Copy-on-Write Snapshots  |  timeTravelToTick()  |  forkBranch()  |  ChronosCapsule Codec      |
+|                   MultiverseEngine  (src/multiverse/multiverseManager.ts)                        |
+|   Snapshots Copy-on-Write  |  timeTravelToTick()  |  forkBranch()  |  Codec ChronosCapsule      |
 +--------+-------------------+--------------------+-------------------+-------------------+--------+
          |                   |                    |                   |                   |
          v                   v                    v                   v                   v
 +----------------+  +------------------+  +---------------+  +-----------------+  +----------------+
-| DESKernel      |  | Distributed      |  | TLA+ Formal   |  | Zeller ddmin    |  | Monte Carlo    |
-| MinHeap<(t,s)> |  | Protocols        |  | Prover        |  | Delta Shrinker  |  | Bug Hunter     |
-| VirtualNetwork |  | - RaftEngine     |  | 6 Invariants  |  | 1-Minimal Trace |  | Multi-Seed     |
-| xoshiro256**   |  | - Sharded 2PC    |  | Wing-Gong Lin |  | Auto Fix Flag   |  | Merkle State   |
-| HLC + VectorClk|  | - ORSet/PNCounter|  | DFS Deadlock  |  |                 |  | Exploration    |
+| DESKernel      |  | Protocolos       |  | Provador TLA+ |  | Zeller ddmin    |  | Caçador        |
+| MinHeap<(t,s)> |  | Distribuídos     |  | 6 Invariantes |  | Delta Shrinker  |  | Monte Carlo    |
+| VirtualNetwork |  | - RaftEngine     |  | Linearizabil. |  | Contraexemplo   |  | Múltiplas      |
+| xoshiro256**   |  | - Sharded 2PC    |  | Wing-Gong     |  | 1-Minimal +     |  | Seeds & Cobertura|
+| HLC + VectorClk|  | - ORSet/PNCounter|  | DFS Deadlock  |  | Flag de Cura    |  | de Merkle      |
 +----------------+  +------------------+  +---------------+  +-----------------+  +----------------+
 ```
 
 ---
 
-## 3. Core Deterministic Kernel / Núcleo Determinístico
+## 3. Núcleo Determinístico, Relógios e Criptografia
 
-### 3.1 `xoshiro256**` & `SplitMix64` (`src/core/prng.ts`)
-- **EN:** `DeterministicPRNG` implements 256-bit `xoshiro256**` using 4×64-bit `BigInt` state words masked to `0xFFFFFFFFFFFFFFFFn`, seeded via `SplitMix64` from any string or integer seed (hashed via 64-bit FNV-1a). Exposes unbiased `nextInt`, `nextFloat` ($2^{-53}$ precision), `chance`, `pick`, `shuffle`, and Box-Muller `gaussianJitter`. Lossless `PRNGState` (`words` as 16-char hex `HexU64` + `drawCount`) allows exact CoW branching and time-travel restore via `DeterministicPRNG.fromState`.
-- **PT-BR:** `DeterministicPRNG` implementa `xoshiro256**` de 256 bits com 4 palavras `BigInt` de 64 bits inicializadas por `SplitMix64` a partir de qualquer seed string ou numérica. O estado (`PRNGState`) é serializado sem perda para suportar bifurcações de multiverso e viagem no tempo determinística.
+### 3.1 PRNG `xoshiro256**` e `SplitMix64` (`src/core/prng.ts`)
+- `DeterministicPRNG` implementa o algoritmo **xoshiro256\*\*** operando sobre 4 palavras de 64 bits (`BigInt` mascarado com `0xFFFFFFFFFFFFFFFFn`), inicializadas via **SplitMix64** a partir de qualquer *seed* textual ou numérica (via hash FNV-1a de 64 bits).
+- Oferece métodos determinísticos: `nextU64()`, `nextFloat()`, `nextInt(min, max)`, `chance(p)`, `pick(array)`, `shuffle(array)` e `gaussianJitter(mean, stdDev)` via transformada de Box-Muller.
+- Suporta `cloneState()` / `snapshot()` e `restoreState()` sem perda de entropia, garantindo que qualquer ramificação de multiverso herde exatamente a mesma sequência pseudoaleatória bit a bit.
 
-### 3.2 Discrete-Event Simulation Kernel & Virtual Network (`src/core/desKernel.ts`)
-- **EN:** `DESKernel` wraps a binary `MinHeap<DiscreteEvent>` strictly ordered by `(scheduledTick, seq)`. Every event and virtual packet (`VirtualPacket`) advances through `VirtualNetworkFabric` across 5 consensus nodes (`node-1`..`node-5`) and 3 replicated shards (`Shard-Alpha`, `Shard-Beta`, `Shard-Gamma`), simulating directed symmetric/asymmetric partitions, latency, jitter, packet drop, duplication, corruption, and reordering (`DEFAULT_TICK_MS = 10`).
-- **PT-BR:** `DESKernel` utiliza um `MinHeap<DiscreteEvent>` ordenado estritamente por `(scheduledTick, seq)`. Todos os pacotes (`VirtualPacket`) trafegam pelo `VirtualNetworkFabric`, simulando partições simétricas e assimétricas, latência, jitter, perda, duplicação, corrupção e reordenação de pacotes.
+### 3.2 Kernel DES e Malha de Rede Virtual (`src/core/desKernel.ts`)
+- `DESKernel` encapsula uma `MinHeap<DiscreteEvent>` binária ordenada estritamente pela chave total `(scheduledTick, seq)`.
+- `VirtualNetworkFabric` gerencia a matriz direcional de conectividade entre os 5 nós de consenso (`node-1`..`node-5`) e os 3 *shards* de armazenamento (`Shard-Alpha`, `Shard-Beta`, `Shard-Gamma`), com `DEFAULT_TICK_MS = 10` (`10ms` / `10.000µs` por tick).
+- Modela partições simétricas, partições assimétricas (A alcança B, mas B não alcança A), isolamento completo de líder, latência base + *jitter* gaussiano, taxa de perda (*drop*), duplicação, corrupção e reordenação de pacotes, mantendo `packetsInFlight` e `packetHistory` para o estúdio visual.
 
-### 3.3 Hybrid Logical Clocks (HLC) & Vector Clocks (`src/core/clocks.ts`)
-- **EN:**
-  - `HybridLogicalClock` implements the Kulkarni et al. (2014) update rules (`tickLocal`, `receive`, `compare`). When a physical clock suffers an abrupt retrograde jump (e.g. `CLOCK_SKEW: -5000ms`), `lNext = max(lPrev, pt)` holds the physical component steady and increments `logical`, guaranteeing `HybridLogicalClock.compare(prev, next) === -1` at every transition.
-  - `VectorClock` (`create`, `increment`, `merge`, `receiveAndIncrement`, `happensBefore`, `areConcurrent`) tracks exact causal partial order across send/receive edges.
-- **PT-BR:**
-  - `HybridLogicalClock` implementa o algoritmo de Kulkarni et al. (2014): mesmo diante de saltos retrógrados de `-5000ms` no relógio físico local, o HLC mantém monotonicidade estrita (`compare(prev, next) === -1`).
-  - `VectorClock` rastreia a ordem parcial causal (`happensBefore`) e concorrência (`areConcurrent`) em cada envio e recebimento de mensagem.
+### 3.3 Hybrid Logical Clocks e Vector Clocks (`src/core/clocks.ts`)
+- **`HybridLogicalClock`** (algoritmo de Kulkarni et al.): tupla `(physicalMs, logical, nodeId)` com `tickLocal`, `receive`, `compare` e `format`. Mesmo quando o relógio físico local sofre um salto retrógrado severo (ex.: `-5.000ms`), o HLC mantém monotonicidade estrita (`HybridLogicalClock.compare(anterior, próximo) === -1`).
+- **`VectorClock`**: mapa imutável com `create`, `increment`, `merge`, `receiveAndIncrement`, `happensBefore(a, b)`, `areConcurrent(a, b)` e `serialize` canônico para rastrear causalidade exata entre pacotes RPC.
 
-### 3.4 Synchronous SHA-256 Merkle Tree & State Diff (`src/core/merkle.ts`)
-- **EN:** Pure synchronous TypeScript `sha256Hex` (zero async WebCrypto dependencies, verified bit-for-bit against Node.js OpenSSL SHA-256) combined with `canonicalStringify` builds a hierarchical binary Merkle tree across all deterministic `ClusterSnapshot` subsystems (`prng`, `protocolFlags`, `clocks`, `network`, `raftNodes`, `shards`, `transactions`, `waitForGraph`, `crdtNodes`, `pendingEvents`, `faultSchedule`, `linearizabilityHistory`, `invariantReports`, `violations` — excluding transient `merkleRoot`/`merkleTree`). `MerkleVerifier` generates cryptographic sibling paths (`generateInclusionProof`), recomputes roots from leaf hashes (`verifyInclusionProof`, rejecting any 1-bit modification), and produces field-level `ClusterStateDiff` reports (`diffSnapshots`).
-- **PT-BR:** Implementação síncrona pura de `sha256Hex` e `canonicalStringify` em TypeScript. Constrói uma árvore binária de Merkle sobre todo o estado determinístico do `ClusterSnapshot`, gera provas criptográficas de inclusão (`generateInclusionProof`), rejeita adulterações de 1 bit (`verifyInclusionProof`) e calcula diffs estruturais entre universos (`diffSnapshots`).
-
----
-
-## 4. Distributed Protocols / Protocolos Distribuídos
-
-### 4.1 Raft Consensus Engine (`src/protocols/raftEngine.ts`)
-- **Features:**
-  - Deterministic staggered election timeouts (`12..24` ticks) & leader heartbeats (`4` ticks).
-  - **Pre-Vote (`enablePreVote`)**: prevents isolated nodes from inflating `currentTerm` and disrupting stable leaders during asymmetric partitions.
-  - **Election Restriction & Figure 8 Commit Rule**: commits only current-term entries replicated on a strict majority (`Math.floor(N / 2) + 1`).
-  - **Monotonic Fencing Tokens**: each newly elected leader acquires a strictly increasing cluster-wide `fencingToken` and emits `FENCING_LEASE_RENEW` leases to shards.
-  - **Linearizable `ReadIndex` vs Stale Reads**: enforces quorum heartbeat confirmation before serving reads unless `allowStaleRead` is toggled on.
-  - **Adversarial Pathology Toggles**: `allowSplitBrainVoting`, `disableFencingTokens`, `allowOutOfOrderApply`, `allowStaleRead`.
-
-### 4.2 Sharded 2PC Ledger & Wait-For DFS Deadlock Detector (`src/protocols/shardedLedger2PC.ts`)
-- **Features:**
-  - Three storage shards (`Shard-Alpha`, `Shard-Beta`, `Shard-Gamma`) initialized with 6 accounts summing to exactly **`TOTAL_INITIAL_SUPPLY = 1_000_000`**.
-  - **Two-Phase Commit (`2PC_PREPARE` / `2PC_VOTE_YES` / `2PC_VOTE_NO` / `2PC_COMMIT` / `2PC_ABORT` / `2PC_ACK`)** with pessimistic per-account row locks (`activeLocks`) and escrow isolation (`escrowLocked`) so total monetary supply (`balance + escrowLocked`) remains invariant at every intermediate tick.
-  - **Wait-For Graph DFS Cycle Detector (`detectAndResolveDeadlocks`)**: when `enableDeadlockDetector` is enabled and opposing locks form a cycle (e.g. `Alpha -> Beta` vs `Beta -> Alpha`), DFS detects the cycle and aborts the youngest transaction (`highest startedTick`), releasing locks and waking blocked waiters.
-  - **Write-Ahead Log (WAL) & Idempotency**: durable recovery after `NODE_CRASH` (`!disableWalRecovery`) and duplicate-packet deduplication (`enableIdempotencyKeys`), plus fencing-token watermark checks (`!disableFencingTokens`).
-
-### 4.3 Delta / State-Based CRDT Gossip (`src/protocols/crdtGossip.ts`)
-- **Features:**
-  - **OR-Set (Observed-Remove Set)** with per-node causal dot tags (`nodeId:dot`) providing Add-Wins conflict resolution (`applyORSetAdd`, `applyORSetRemove`, `mergeORSet`, `queryORSet`).
-  - **PN-Counter (Positive-Negative Counter)** with monotonic `p` and `n` node vectors (`applyCounterInc`, `applyCounterDec`, `mergePNCounter`, `queryPNCounter`).
-  - **Push-Pull Anti-Entropy Gossip (`CRDT_GOSSIP_INTERVAL_TICKS = 5`)**: converges all surviving replicas across partitions once network connectivity heals (`areCRDTsConverged`).
+### 3.4 Árvore de Merkle SHA-256 Síncrona e Diff Estrutural (`src/core/merkle.ts`)
+- Implementação pura e síncrona de **SHA-256** em TypeScript (`sha256Hex`) combinada com serialização determinística de chaves ordenadas (`canonicalStringify`) — executando de forma idêntica no Node.js e no navegador a 60fps sem depender de APIs assíncronas WebCrypto.
+- `MerkleVerifier` constrói a árvore hierárquica sobre todos os subsistemas determinísticos do `ClusterSnapshot` (`prng`, `protocolFlags`, `clocks`, `network`, `raftNodes`, `shards`, `transactions`, `waitForGraph`, `crdtNodes`, `pendingEvents`, `faultSchedule`, `linearizabilityHistory`, `invariantReports`, `violations`), excluindo metadados transitórios (`merkleRoot`/`merkleTree`).
+- Gera provas criptográficas de inclusão (`generateInclusionProof`), valida provas recomputando o caminho de hashes até a raiz (`verifyInclusionProof`, rejeitando qualquer adulteração de 1 bit) e calcula diffs detalhados entre quaisquer dois pontos ou universos (`diffSnapshots`).
 
 ---
 
-## 5. Formal Verification, Shrinking & Caça Monte Carlo
+## 4. Protocolos Distribuídos Reais
 
-### 5.1 TLA+ Temporal Invariant Prover (`src/verification/tlaVerifier.ts`)
-Continuously evaluates 6 formal properties on every `ClusterSnapshot`:
+### 4.1 Consenso Raft Completo (`src/protocols/raftEngine.ts`)
+- Máquina de estados real com 5 nós (`follower`, `candidate`, `leader`, `crashed`, `paused`), *timeouts* escalonados determinísticos (`12..24` ticks) e *heartbeats* periódicos (`4` ticks).
+- **Pre-Vote (`enablePreVote`)**: impede que nós isolados por partições assimétricas inflem destrutivamente o `currentTerm` e perturbem líderes estáveis.
+- **Restrição de Eleição e Regra da Figura 8**: só elege candidatos com log pelo menos tão atualizado quanto a maioria e só avança `commitIndex` para entradas do termo atual replicadas em quórum majoritário (`Math.floor(N / 2) + 1`).
+- **Fencing Tokens Monotônicos e `ReadIndex`**: cada eleição emite um `fencingToken` estritamente crescente acompanhado de renovação de *lease* (`FENCING_LEASE_RENEW`), além de leituras linearizáveis via confirmação de quórum (`!allowStaleRead`).
+- **Laboratório de Patologias (*Protocol Toggle Lab*)**: `disableFencingTokens`, `allowSplitBrainVoting`, `allowOutOfOrderApply` e `allowStaleRead` permitem reproduzir falhas reais de protocolo sob demanda.
 
-| Invariant ID | Class | Formal Property Verified |
+### 4.2 Ledger Sharded 2PC e Detector de Deadlock Wait-For (`src/protocols/shardedLedger2PC.ts`)
+- Três *shards* de armazenamento financeiro (`Shard-Alpha`, `Shard-Beta`, `Shard-Gamma`) com 6 contas somando exatamente **`TOTAL_INITIAL_SUPPLY = 1_000_000`** unidades monetárias.
+- **Two-Phase Commit (2PC)** completo (`2PC_PREPARE`, `2PC_VOTE_YES`/`NO`, `2PC_COMMIT`, `2PC_ABORT`, `2PC_ACK`) com travas pessimistas por conta (`activeLocks`), retenção em *escrow* (`escrowLocked`) e *Write-Ahead Log* (`wal`) para recuperação após queda de nó (`!disableWalRecovery`).
+- **Detector Matemático de Deadlock (`detectAndResolveDeadlocks`)**: aplica busca em profundidade (DFS) no grafo `waitForGraph` para detectar ciclos de espera circular entre transações concorrentes e aborta deterministicamente a transação vítima mais jovem, liberando travas e desbloqueando transações pendentes.
+- **Chaves de Idempotência e Marca d'Água de Fencing**: deduplica pacotes repetidos (`enableIdempotencyKeys`) e valida `fencingToken >= highestFencingTokenSeen` quando a proteção por *fencing tokens* está ativa.
+
+### 4.3 Replicação Anti-Entropia com Delta-CRDTs (`src/protocols/crdtGossip.ts`)
+- **OR-Set (*Observed-Remove Set*)** com tags causais únicas (`nodeId:dot`) e semântica *Add-Wins* para flags de risco e contas congeladas (`applyORSetAdd`, `applyORSetRemove`, `mergeORSet`, `queryORSet`).
+- **PN-Counter** vetorial (`p` e `n` por nó) para telemetria distribuída (`applyCounterInc`, `applyCounterDec`, `mergePNCounter`, `queryPNCounter`).
+- Sincronização periódica via **Gossip** (`CRDT_GOSSIP_INTERVAL_TICKS = 5`) demonstrando convergência eventual forte (*Strong Eventual Consistency*) após a cura de partições de rede (`areCRDTsConverged`).
+
+---
+
+## 5. Verificação Formal TLA+, Shrinker `ddmin` e Caça Monte Carlo
+
+### 5.1 Provador Temporal Estilo TLA+ (`src/verification/tlaVerifier.ts`)
+Avalia continuamente 6 invariantes formais a cada transição de estado do cluster:
+
+| Invariante | Classe | Propriedade Verificada |
 | :--- | :---: | :--- |
-| `INV_ELECTION_SAFETY` | $\square$ Safety | At most one Raft leader may exist or propose entries in any given `term`. |
-| `INV_LOG_MATCHING` | $\square$ Safety | If two Raft logs share `(index, term)`, all preceding entries `1..index` match identically. |
-| `INV_MONETARY_CONSERVATION` | $\square$ Safety | $\sum (\text{balance} + \text{escrowLocked}) = \text{initialTotalBalance}$ ($1{,}000{,}000$) and $\text{balance}, \text{escrowLocked} \ge 0$. |
-| `INV_FENCING_ISOLATION` | $\square$ Safety | Storage shards never accept WAL writes/commits with `fencingToken < highestFencingTokenSeen`. |
-| `INV_LINEARIZABILITY` | $\square$ Safety | Multi-key Wing-Gong interval-graph linearizability checker over `linearizabilityHistory`. |
-| `INV_DEADLOCK_FREEDOM` | $\diamond$ Liveness | Wait-For Graph contains no unresolved circular lock-wait cycles (`DEADLOCK_LIVENESS_THRESHOLD_TICKS = 8`). |
+| `INV_ELECTION_SAFETY` | $\square$ Safety | Nunca existem dois líderes Raft eleitos ou propondo no mesmo `term`. |
+| `INV_LOG_MATCHING` | $\square$ Safety | Se dois logs possuem o mesmo `(index, term)`, todo o prefixo `1..index` é idêntico bit a bit. |
+| `INV_MONETARY_CONSERVATION` | $\square$ Safety | $\sum (\text{balance} + \text{escrowLocked}) = 1{,}000{,}000$ sem saldos ou *escrows* negativos. |
+| `INV_FENCING_ISOLATION` | $\square$ Safety | Nenhum *shard* aceita mutação ou entrada no WAL com `fencingToken < highestFencingTokenSeen`. |
+| `INV_LINEARIZABILITY` | $\square$ Safety | Verificador Wing-Gong em grafo de intervalos sobre `linearizabilityHistory` (detecta *stale reads*). |
+| `INV_DEADLOCK_FREEDOM` | $\diamond$ Liveness | O grafo `waitForGraph` não mantém ciclos sem resolução além do limiar (`8` ticks). |
 
-### 5.2 Zeller's `ddmin` Counterexample Shrinker (`src/verification/deltaShrinker.ts`)
-- **EN:** `shrinkCounterexample` takes any failing multi-fault schedule, replays headless `MultiverseEngine` instances (`snapshotInterval: 50`, `skipIntermediateMerkle: true`) with memoized subset/complement partitioning ($n = 2 \to 4 \to \dots$), trims `shrunkTicks` to `firstViolationTick + 1`, and tests candidate `ProtocolFlags` cures to verify `recommendedFixFlag`.
-- **PT-BR:** `shrinkCounterexample` aplica o algoritmo `ddmin` de Zeller para reduzir automaticamente agendas ruidosas de falhas ao menor contraexemplo causal 1-minimal, além de validar por reexecução qual flag de `ProtocolFlags` corrige o bug (`recommendedFixFlag`).
+### 5.2 Minimizador Automático de Contraexemplos `ddmin` (`src/verification/deltaShrinker.ts`)
+- `shrinkCounterexample` aplica o algoritmo **Delta Debugging (`ddmin`) de Zeller**: particiona iterativamente a agenda de falhas e cargas com memoização ($n = 2 \to 4 \to \dots$), re-executando simulações determinísticas em memória até isolar uma **cadeia causal 1-minimal** que ainda reproduz a violação.
+- Reduz também a duração até o ponto exato da falha (`firstViolationTick + 1`), gera explicação automática da causa-raiz (`rootCauseExplanation`) e testa flags candidatas para comprovar matematicamente qual correção elimina o defeito (`recommendedFixFlag`).
 
-### 5.3 Antithesis-Style Monte Carlo Bug Hunter (`src/verification/monteCarloHunter.ts`)
-- **EN:** `MonteCarloHunter` (`monteCarloHunter`) uses `generateSeedBatch` and `generateChaosSchedule` to explore dozens or hundreds of deterministic fault-injection trajectories, tracking `uniqueMerkleStatesDiscovered`, `totalTransitions`, per-invariant failure counts, and auto-shrinking the first failing seed. Every failing seed can be deterministically reconstructed in 1 click inside the Studio UI.
-- **PT-BR:** `MonteCarloHunter` explora lotes inteiros de seeds com falhas adversariais geradas deterministicamente, contabilizando estados únicos de Merkle e minimizando automaticamente a primeira falha descoberta.
-
----
-
-## 6. Copy-on-Write Multiverse Branching & `.chronos` Capsules
-
-- **Multiverse Branching (`src/multiverse/multiverseManager.ts`):** `MultiverseEngine` maintains independent `UniverseBranch` timelines (`Universe Prime (U-0)` and forked child universes). `timeTravelToTick(branchId, tick)` restores exact CoW state (including `DESKernel` heap events and `xoshiro256**` `PRNGState`), while `forkBranch(...)` spawns a parallel universe from any historical tick with patched `ProtocolFlags`, healed partitions, or new faults.
-- **Deterministic Replay Capsules (`src/storage/capsuleCodec.ts`):** `exportCapsule` / `importCapsule` serialize minimal deterministic seeds, flags, `faultSchedule`, and `expectedFinalMerkleRoot` protected by an IEEE 802.3 **CRC32** checksum (`0xEDB88320`, `computeCRC32Hex`, `encodeCapsule`, `decodeCapsule`), allowing bit-for-bit reproduction and tamper rejection across machines.
+### 5.3 Caçador Autônomo Multi-Seed Estilo Antithesis (`src/verification/monteCarloHunter.ts`)
+- `MonteCarloHunter` (`monteCarloHunter`) gera topologias adversariais e agendas de caos via `generateSeedBatch` e `generateChaosSchedule`, explorando dezenas de *seeds* consecutivas, contabilizando transições verificadas e estados únicos de Merkle (`uniqueMerkleStatesDiscovered`), minimizando automaticamente a primeira falha descoberta e permitindo abrir qualquer *seed* quebrada em 1 clique no estúdio de viagem no tempo.
 
 ---
 
-## 7. Interactive Studio UI / Estúdio Visual Interativo
+## 6. Ramificação de Multiversos Copy-on-Write e Cápsulas `.chronos`
 
-Built with Next.js 14 (`src/app/page.tsx`) and an abyssal dark telemetry aesthetic (`#030712` obsidian, `cyan-400`, `violet-500`, `emerald-400`, `amber-400`, `rose-500`):
-
-- **`ClusterFabricCanvas` (`src/components/ClusterFabricCanvas.tsx`)**: 60fps high-DPI orbital visualizer of the 5 Raft nodes + 3 Shards + live RPC packet vectors (`AE`/`RI`, `RV`/`PV`, `2PC`, `CRDT`, `DROP`), with direct canvas hit-testing to crash/recover nodes, inject clock skew, or cut/heal mesh links.
-- **`SpaceTimeCanvas` (`src/components/SpaceTimeCanvas.tsx`)**: Interactive Lamport causal Space-Time diagram with slanted packet arrows, dropped-packet `X` markers, partition/crash bands, Merkle checkpoints, violation explosions, and a draggable Time-Travel scrubber needle.
-- **`MultiverseDagCanvas` (`src/components/MultiverseDagCanvas.tsx`)**: Interactive parallel-reality DAG allowing 1-click timeline switching between broken and cured branches.
-- **`MerkleAndDiffModal` (`src/components/MerkleAndDiffModal.tsx`)**: Interactive SHA-256 Merkle tree explorer, cryptographic sibling inclusion proof generator with a live **1-Bit Tamper Test**, and side-by-side parallel universe state diff viewer.
-- **`FormalProverPanel` (`src/components/FormalProverPanel.tsx`)**: Live monitor for all 6 TLA+ invariants, Protocol Toggle Lab, `Fork & Auto-Cure`, asynchronous Monte Carlo Bug Hunt runner, and `ddmin` Counterexample Shrinker view.
+- **Multiverso Copy-on-Write (`src/multiverse/multiverseManager.ts`)**: `MultiverseEngine` mantém a árvore de universos paralelos a partir de `Universe Prime (U-0)`.
+  - `timeTravelToTick(branchId, tick)` restaura instantaneamente qualquer estado passado (incluindo registradores PRNG `xoshiro256**`, fila `MinHeap` do `DESKernel`, logs Raft, saldos 2PC e CRDTs).
+  - `forkBranch(...)` cria um universo filho paralelo em qualquer *tick* histórico aplicando mutações de realidade (ex.: ativar *Fencing Tokens*, curar partições ou injetar novas falhas) para comprovar a correção ao vivo.
+- **Cápsulas Portáteis `.chronos.json` (`src/storage/capsuleCodec.ts`)**: `exportCapsule` e `importCapsule` utilizam `encodeCapsule` / `decodeCapsule` com checksum real **IEEE 802.3 CRC32** (polinômio `0xEDB88320`) para exportar, validar integridade e reproduzir sessões bit a bit.
 
 ---
 
-## 8. Built-in Adversarial Scenarios / Cenários Adversariais
+## 7. Estúdio Visual Interativo (60fps)
 
-Defined in `src/scenarios/presets.ts`:
+Construído em Next.js 14 (`src/app/page.tsx`) com estética cyber-abissal (`#030712` obsidiana, `cyan-400`, `violet-500`, `emerald-400`, `amber-400`, `rose-500`):
 
-1. **`zombie-leader-paradox`** *(Expected: Violation -> Cure via Fork)* — Unfenced Term-1 Zombie Leader (`node-1`, `disableFencingTokens: true`) overwrites shard WAL after Term-2 quorum takeover, triggering `INV_FENCING_ISOLATION`. Forking prior to violation with `disableFencingTokens: false` cures all 6 invariants.
-2. **`asymmetric-triangle-partition`** *(Expected: Safe)* — Non-transitive one-way split + triangle link degradation with `enablePreVote: false` demonstrating term inflation while preserving Election Safety & Log Matching.
-3. **`cross-shard-2pc-deadlock`** *(Expected: Safe)* — Opposing `Alpha -> Beta` and `Beta -> Alpha` transfers create a Wait-For cycle resolved by DFS youngest-victim abort plus `node-2` crash & WAL recovery at exact `1,000,000` supply.
-4. **`extreme-clock-skew-hlc`** *(Expected: Safe)* — Multiple `-5000ms` backward physical clock regressions and `+500ms` forward jumps neutralized by HLC strict monotonicity.
-5. **`high-freq-settlement-chaos`** *(Expected: Safe)* — High-frequency 2PC settlements + OR-Set/PN-Counter mutations under 25% packet duplication, 12% drop, 20% reordering, and temporary partition + heal.
+- **`ClusterFabricCanvas`** (`src/components/ClusterFabricCanvas.tsx`): Canvas 60fps de alta densidade exibindo o anel orbital dos 5 nós Raft, os 3 Shards no núcleo, coroa luminosa no líder, arcos de *timeout* de eleição e pacotes RPC em voo coloridos por protocolo; permite clicar diretamente em nós para derrubar/recuperar ou injetar *clock skew*, e clicar em arestas para cortar/curar partições de rede.
+- **`SpaceTimeCanvas`** (`src/components/SpaceTimeCanvas.tsx`): Diagrama Espaço-Tempo Causal de Lamport com vetores diagonais de pacotes, marcadores de descarte (`X`), faixas de partição/queda, diamantes de Merkle, explosões de violação TLA+ e agulha interativa de *Time-Travel* clicável/arrastável.
+- **`MultiverseDagCanvas`** (`src/components/MultiverseDagCanvas.tsx`): Grafo cósmico das ramificações do multiverso, destacando universos íntegros em esmeralda/ciano e universos violados em carmesim, com alternância de realidade em 1 clique.
+- **`MerkleAndDiffModal`** (`src/components/MerkleAndDiffModal.tsx`): Inspetor interativo da árvore SHA-256 com gerador de prova de inclusão, teste ao vivo de adulteração de 1 bit e comparador lado a lado entre dois universos/ticks (*Universe A vs Universe B Diff*).
+- **`FormalProverPanel`** (`src/components/FormalProverPanel.tsx`): Painel em tempo real das 6 invariantes TLA+, *Protocol Toggle Lab*, criação de *fork* com auto-cura, caçador Monte Carlo multi-seed e visualizador do shrinker `ddmin`.
 
 ---
 
-## 9. Running, Verifying & Building / Execução, Verificação e Build
+## 8. Cenários Adversariais Integrados
 
-### Install Dependencies / Instalar Dependências
+Definidos em `src/scenarios/presets.ts`:
+
+1. **`zombie-leader-paradox`** *(Resultado esperado: Violação → Cura via Fork)* — Líder zumbi do Termo 1 (`node-1`) isolado por partição com `disableFencingTokens: true` sobrescreve o WAL de *shard* após o novo quórum assumir o Termo 2, disparando `INV_FENCING_ISOLATION`. Fazer *fork* antes da falha ativando Fencing Tokens (`disableFencingTokens: false`) zera as violações.
+2. **`asymmetric-triangle-partition`** *(Resultado esperado: Seguro)* — Partição assimétrica em triângulo com `enablePreVote: false` demonstrando inflação de termos enquanto preserva *Election Safety* e *Log Matching*.
+3. **`cross-shard-2pc-deadlock`** *(Resultado esperado: Seguro)* — Transferências cruzadas simultâneas (`Alpha -> Beta` e `Beta -> Alpha`) criam ciclo no grafo Wait-For resolvido via DFS + queda e recuperação WAL de `node-2` com supply exato de `1,000,000`.
+4. **`extreme-clock-skew-hlc`** *(Resultado esperado: Seguro)* — Saltos físicos retrógrados de `-5000ms` e avanços de `+500ms` neutralizados pela monotonicidade estrita do HLC.
+5. **`high-freq-settlement-chaos`** *(Resultado esperado: Seguro)* — Rajada de liquidações 2PC + operações OR-Set/PN-Counter sob 25% de duplicação, 12% de perda, 20% de reordenação e partição temporária com cura e convergência CRDT.
+
+---
+
+## 9. Execução, Verificação Matemática e Build
+
+### Instalar Dependências
 ```bash
 npm install --no-audit --no-fund
 ```
 
-### Run Formal Mathematical Verification Suite / Executar Suíte de Verificação Formal (`test-chronos.ts`)
+### Executar Suíte de Prova Matemática (`test-chronos.ts`)
 ```bash
 npm run verify
 ```
-Runs all **7 formal mathematical proofs** using `node:assert/strict` (zero mocks):
-1. **Absolute Bit-for-Bit Determinism** (3 independent runs × 150 ticks, ≥ 250 discrete events → identical 64-char SHA-256 Merkle Root; distinct seed → distinct Merkle Root).
-2. **HLC Monotonicity under `-5,000ms` Jump & VectorClock Causality** (kernel + `MultiverseEngine` verification across 550 HLC transitions and delivered packet Vector Clocks).
-3. **Merkle Cryptography & 1-Bit Tamper Detection + CRC32 Capsule** (`Shard-Alpha` inclusion proof passes; 1-bit leaf nibble flip fails; CRC32 roundtrip passes & tampered capsule fails).
-4. **Raft Consensus & 2-Node Crash Quorum Survival** (5-node election, majority replication, follower crash, leader crash failover, 0 violations).
-5. **Zombie Leader Paradox vs Fencing Token Cure** (Scenario 1 triggers `INV_FENCING_ISOLATION`; `forkBranch` before violation with `disableFencingTokens: false` completes with 0/6 violations).
-6. **Zeller `ddmin` Counterexample Shrinker Efficacy** (22-fault noisy schedule minimized to 2 causal steps — 90.9% reduction, `recommendedFixFlag: 'disableFencingTokens'`).
-7. **2PC Cross-Shard + Wait-For Deadlock + CRDT Convergence** (Wait-For cycle victim aborted cleanly; exact `1,000,000` supply preserved on every tick; 5/5 nodes converge on OR-Set & PN-Counter after partition heal).
+Executa **7 provas formais rigorosas** com `node:assert/strict` (sem mocks):
+1. **Determinismo Bit a Bit Absoluto**: 3 execuções independentes de 150 ticks (830 eventos discretos, 556 pacotes) produzem exatamente o mesmo Merkle Root SHA-256, enquanto outra seed gera hash distinto.
+2. **Monotonicidade HLC sob Salto Retrógrado de `-5.000ms` e Causalidade VectorClock**: 550 transições HLC estritamente crescentes sob 4 recuos físicos abruptos e 351 pacotes com ordem causal preservada.
+3. **Criptografia Merkle (Adulteração de 1 Bit) e Cápsula CRC32**: prova de inclusão de `Shard-Alpha` (6 passos) aprovada, inversão de 1 nibble (`6->7`) rejeitada e roundtrip CRC32 validado.
+4. **Consenso Raft e Sobrevivência à Queda de 2 Nós**: eleição em 5 nós, replicação por maioria, queda de 2 nós com *failover* de liderança no Termo 3 e 0 violações.
+5. **Paradoxo Zombie Leader vs Cura por Fencing Tokens**: violação de `INV_FENCING_ISOLATION` no tick `68` no universo primário e `0/6` violações após `forkBranch` no tick `58` com Fencing Tokens habilitados.
+6. **Eficácia do Shrinker `ddmin` de Zeller**: redução de 22 falhas para 2 passos causais mínimos (`90.9%` de redução em 34 iterações, identificando `recommendedFixFlag: 'disableFencingTokens'`).
+7. **2PC Cross-Shard + Detector Wait-For + Convergência CRDT**: ciclo de deadlock resolvido abortando a vítima mais jovem, supply monetário exato de `1,000,000` em todos os ticks (erro zero) e convergência `5/5` dos nós CRDT após cura da partição.
 
-### Type-Check & Production Build / Checagem TypeScript e Build de Produção
+### Verificação de Tipos e Build de Produção
 ```bash
 npx tsc --noEmit
 npm run build
 ```
 
-### Start Development or Production Server / Iniciar Servidor
+### Iniciar Servidor Local
 ```bash
-# Development server (http://localhost:3000)
+# Modo desenvolvimento (http://localhost:3000)
 npm run dev
 
-# Production server (after npm run build)
+# Modo produção (após npm run build)
 npm run start
 ```
 
 ---
 
-## 10. Repository Map / Mapa do Repositório
+## 10. Mapa do Repositório
 
-```
+```text
 chronos-multiverse/
 ├── package.json
 ├── tsconfig.json
 ├── tailwind.config.ts
 ├── next.config.mjs
-├── test-chronos.ts                     # 7-proof formal mathematical verification suite
+├── test-chronos.ts                     # Suíte de 7 provas matemáticas formais
 ├── README.md
 └── src/
     ├── core/
-    │   ├── types.ts                    # Canonical strict TypeScript contracts (zero `any`)
-    │   ├── prng.ts                     # xoshiro256** + SplitMix64 deterministic PRNG
-    │   ├── clocks.ts                   # HybridLogicalClock (Kulkarni et al.) + VectorClock
-    │   ├── merkle.ts                   # Pure-TS SHA-256, MerkleVerifier, inclusion proofs & diff
-    │   └── desKernel.ts                # Binary MinHeap DESKernel & VirtualNetworkFabric
+    │   ├── types.ts                    # Contratos TypeScript estritos (zero `any`)
+    │   ├── prng.ts                     # PRNG determinístico xoshiro256** + SplitMix64
+    │   ├── clocks.ts                   # HybridLogicalClock (Kulkarni) + VectorClock
+    │   ├── merkle.ts                   # SHA-256 síncrono, MerkleVerifier, provas e diff
+    │   └── desKernel.ts                # MinHeap binária DESKernel e VirtualNetworkFabric
     ├── protocols/
-    │   ├── raftEngine.ts               # Raft (Pre-Vote, Figure 8, Fencing Tokens, ReadIndex)
-    │   ├── shardedLedger2PC.ts         # 3-Shard 2PC, WAL, Escrow, DFS Wait-For Deadlock Detector
-    │   └── crdtGossip.ts               # OR-Set (Add-Wins) & PN-Counter anti-entropy gossip
+    │   ├── raftEngine.ts               # Raft (Pre-Vote, Figura 8, Fencing Tokens, ReadIndex)
+    │   ├── shardedLedger2PC.ts         # 2PC em 3 shards, WAL, Escrow e Wait-For DFS
+    │   └── crdtGossip.ts               # OR-Set (Add-Wins) e PN-Counter via Gossip
     ├── multiverse/
-    │   └── multiverseManager.ts        # MultiverseEngine (CoW snapshots, time-travel, forkBranch)
+    │   └── multiverseManager.ts        # MultiverseEngine (CoW, timeTravelToTick, forkBranch)
     ├── verification/
-    │   ├── tlaVerifier.ts              # 6-invariant TLA+ prover + Wing-Gong linearizability
-    │   ├── deltaShrinker.ts            # Zeller's ddmin 1-minimal counterexample shrinker
-    │   └── monteCarloHunter.ts         # Deterministic Monte Carlo chaos seed hunter
+    │   ├── tlaVerifier.ts              # Provador de 6 invariantes TLA+ + Wing-Gong
+    │   ├── deltaShrinker.ts            # Shrinker ddmin de Zeller 1-minimal
+    │   └── monteCarloHunter.ts         # Caçador multi-seed estilo Antithesis
     ├── storage/
-    │   └── capsuleCodec.ts             # Canonical .chronos JSON codec + IEEE 802.3 CRC32
+    │   └── capsuleCodec.ts             # Codec canônico .chronos + checksum IEEE 802.3 CRC32
     ├── scenarios/
-    │   └── presets.ts                  # 5 adversarial distributed-systems presets
+    │   └── presets.ts                  # 5 cenários adversariais pré-configurados
     ├── components/
-    │   ├── ClusterFabricCanvas.tsx     # 60fps orbital topology & interactive fault mesh
-    │   ├── SpaceTimeCanvas.tsx         # Causal Lamport space-time diagram & scrubber
-    │   ├── MultiverseDagCanvas.tsx     # Parallel universe causal DAG switcher
-    │   ├── MerkleAndDiffModal.tsx      # SHA-256 Merkle proof inspector & universe diff
-    │   └── FormalProverPanel.tsx       # TLA+ monitor, Protocol Lab, Hunter & ddmin UI
+    │   ├── ClusterFabricCanvas.tsx     # Topologia orbital 60fps e injeção interativa de falhas
+    │   ├── SpaceTimeCanvas.tsx         # Diagrama espaço-tempo causal de Lamport e scrubber
+    │   ├── MultiverseDagCanvas.tsx     # Grafo DAG de universos paralelos
+    │   ├── MerkleAndDiffModal.tsx      # Inspetor SHA-256 Merkle e comparador de universos
+    │   └── FormalProverPanel.tsx       # Painel TLA+, Protocol Toggle Lab, Hunter e ddmin
     └── app/
-        ├── layout.tsx                  # Cyber-abyssal dark layout shell
-        ├── globals.css                 # Tailwind + cyber-abyssal telemetry utilities
-        └── page.tsx                    # Chronos Multiverse Workbench studio page
+        ├── layout.tsx                  # Layout dark cyber-abissal
+        ├── globals.css                 # Utilitários Tailwind e estilos de telemetria
+        └── page.tsx                    # Workbench principal Chronos Multiverse
 ```
