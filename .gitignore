@@ -1,0 +1,16 @@
+# dependencies
+node_modules/
+
+# build outputs
+.next/
+out/
+
+# environment
+.env*
+
+# typescript / next generated
+next-env.d.ts
+*.tsbuildinfo
+
+# os / editor
+.DS_Store
